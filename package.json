@@ -1,0 +1,62 @@
+{
+  "name": "minhas-tarefas",
+  "productName": "Minhas Tarefas",
+  "version": "1.0.0",
+  "description": "Minhas Tarefas: listas, calendário e lembretes, com backup e sincronização pelo Google Drive.",
+  "author": "Minhas Tarefas",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "electron/main.js",
+  "scripts": {
+    "desktop": "electron .",
+    "dist:win": "electron-builder --win --publish never"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.4.0",
+    "@capacitor/core": "^7.4.0",
+    "@capacitor/local-notifications": "^7.0.1",
+    "electron-updater": "^6.6.2"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^3.0.5",
+    "@capacitor/cli": "^7.4.0",
+    "@electron/fuses": "^1.8.0",
+    "electron": "^37.2.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.minhastarefas.app",
+    "productName": "Minhas Tarefas",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "electron/**/*",
+      "www/**/*",
+      "build/icon.png",
+      "package.json",
+      "!node_modules/@capacitor${/*}"
+    ],
+    "afterPack": "electron/fuses.js",
+    "win": {
+      "target": [
+        { "target": "nsis", "arch": ["x64"] },
+        { "target": "portable", "arch": ["x64"] }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "MinhasTarefas-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "MinhasTarefas-Portatil-${version}.${ext}"
+    },
+    "publish": [
+      { "provider": "github", "releaseType": "release" }
+    ]
+  }
+}

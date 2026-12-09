@@ -1,0 +1,11 @@
+node_modules/
+dist/
+out/
+android/
+electron/build-config.json
+# A chave de assinatura NUNCA vai para o GitHub: ela fica só no seu computador e nos segredos do repositório.
+chaves/
+*.p12
+*.pfx
+*.jks
+*.keystore

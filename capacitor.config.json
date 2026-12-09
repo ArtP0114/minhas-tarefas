@@ -1,0 +1,18 @@
+{
+  "appId": "com.minhastarefas.app",
+  "appName": "Minhas Tarefas",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "iconColor": "#4f8cff"
+    }
+  }
+}
