@@ -32,7 +32,7 @@ const TD=30*864e5;
 function toTrash(e){e.id='x'+Date.now()+Math.random().toString(36).slice(2,6);e.at=Date.now();(S.trash=S.trash||[]).push(e)}
 function purge(){const n=Date.now(),b=(S.trash||[]).length;S.trash=(S.trash||[]).filter(e=>n-e.at<TD);if(S.trash.length!==b){save();return true}return false}
 function restore(e){
- if(e.k==='l'){if(!S.lists.find(l=>l.id===e.list.id))S.lists.push(e.list);e.tasks.forEach(t=>{if(!S.tasks.find(x=>x.id===t.id))S.tasks.push(t)})}
+ if(e.k==='l'){if(!S.lists.find(l=>l.id===e.list.id))S.lists.push(e.list);if(e.list.sh&&DB)subscribe(e.list);e.tasks.forEach(t=>{if(!S.tasks.find(x=>x.id===t.id))S.tasks.push(t)})}
  else if(e.k==='t'){if(!S.lists.find(l=>l.id===e.task.list))e.task.list=S.lists[0].id;if(!S.tasks.find(x=>x.id===e.task.id))S.tasks.push(e.task)}
  else{const t=S.tasks.find(x=>x.id===e.tid);if(t){if(e.k==='o')t.ex=(t.ex||[]).filter(x=>x!==e.od);else t.until=e.pu}}}
 function renderTrash(){const T=(S.trash||[]).slice().reverse();const fd=ts=>new Date(ts).toLocaleDateString('pt-BR'),dm=s=>s.split('-').reverse().join('/');
@@ -253,17 +253,44 @@ function renderProf(force){const p=PF.find(x=>x.id===CUR);const el=$('pfl');
  if(!force&&pwm&&el.contains(document.activeElement)&&document.activeElement.tagName==='INPUT'){$('shm').textContent=shmsg;return}
  el.innerHTML=p?`<div class="row" style="justify-content:space-between;margin:6px 0"><span>👤 ${esc(p.name)}<small style="display:block;color:var(--mut)">${esc(cmsg)}</small></span><button class="g" data-pw="1" style="font-size:12px;padding:4px 8px">Trocar perfil</button></div><div style="margin-bottom:6px"><button class="g" data-pm="1" style="font-size:12px;padding:4px 8px">${p.h?'🔒 Senha':'🔓 Definir senha'}</button></div>${pwm?pwPanel(p):''}`:'';$('shm').textContent=shmsg}
 function schedPush(){if(applying||!DB||!S.lists.some(l=>l.sh))return;clearTimeout(pt);pt=setTimeout(pushAll,700)}
-function docOf(l){const ts=S.tasks.filter(t=>t.list===l.id),ids=new Set(ts.map(t=>t.id));const sub=o=>{const r={};Object.keys(S[o]||{}).forEach(k=>{if(ids.has(k.split('|')[0]))r[k]=S[o][k]});return r};
- return{id:l.id,name:l.name,c:l.c||null,tasks:ts,done:sub('done'),jus:sub('jus'),jt:sub('jt'),upd:Date.now(),by:cid}}
-async function pushAll(){if(!DB)return;S.lists.slice().forEach(l=>{if(l.g&&S.gsh&&S.gsh[l.g]&&!l.sh)shareList(l.id)});for(const l of S.lists.filter(x=>x.sh)){try{const d=docOf(l);shv[l.id]=d.upd;await DB.doc('shared/'+l.id).set(JSON.parse(JSON.stringify(d)));shmsg=''}catch(e){shmsg='Não foi possível sincronizar a lista "'+l.name+'" (talvez você só tenha permissão de leitura).'}}for(const g of Object.keys(S.gsh||{})){try{await pushGroup(g)}catch(e){}}render()}
-function applyDoc(d){if(!d||shv[d.id]===d.upd)return;shv[d.id]=d.upd;applying=true;
- let l=S.lists.find(x=>x.id===d.id);if(!l){l={id:d.id,name:d.name};S.lists.push(l)}
- l.name=d.name;if(d.c)l.c=d.c;else delete l.c;l.sh=true;
- const old=new Set(S.tasks.filter(t=>t.list===d.id).map(t=>t.id));
- [S.done,S.jus,S.jt].forEach(o=>Object.keys(o).forEach(k=>{if(old.has(k.split('|')[0]))delete o[k]}));
- S.tasks=S.tasks.filter(t=>t.list!==d.id).concat(d.tasks||[]);
- Object.assign(S.done,d.done||{});Object.assign(S.jus,d.jus||{});Object.assign(S.jt,d.jt||{});
- try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}applying=false;render()}
+/* Listas compartilhadas: mesclagem em 3 vias (base = última versão sincronizada, guardada em S.shb).
+   Antes, cada aparelho enviava a SUA cópia inteira da lista (até ao disparar um lembrete) e cada
+   leitura substituía a lista local inteira, o que apagava tarefas criadas por outra pessoa/aparelho. */
+const SK=['done','jus','jt'],shLock={};
+const shB=id=>(S.shb||{})[id]||null;
+const keepS=()=>{try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}};
+function snapL(l){const t={},k={};S.tasks.forEach(x=>{if(x.list===l.id)t[x.id]=JSON.stringify(x)});SK.forEach(o=>Object.keys(S[o]||{}).forEach(q=>{if(t[q.split('|')[0]])k[o+'|'+q]=JSON.stringify(S[o][q])}));return{n:l.name,c:l.c||null,t,k}}
+function snapD(d){const t={},k={};(d.tasks||[]).forEach(x=>{if(x&&x.id)t[x.id]=JSON.stringify(x)});SK.forEach(o=>Object.keys(d[o]||{}).forEach(q=>{if(t[q.split('|')[0]])k[o+'|'+q]=JSON.stringify(d[o][q])}));return{n:d.name,c:d.c||null,t,k,u:+d.upd||0}}
+const pick3=(B,L,R)=>L===R?L:L===B?R:R===B?L:(L!==undefined?L:R);
+function m3(b,l,r){const o={};new Set(Object.keys(b).concat(Object.keys(l),Object.keys(r))).forEach(i=>{const v=pick3(b[i],l[i],r[i]);if(v!==undefined)o[i]=v});return o}
+function mergeS(b,l,r){b=b||{t:{},k:{}};const t=m3(b.t||{},l.t,r.t),k=m3(b.k||{},l.k,r.k);Object.keys(k).forEach(q=>{if(!t[q.split('|')[1]])delete k[q]});const c=pick3(b.c,l.c,r.c);return{n:pick3(b.n,l.n,r.n)||r.n||l.n,c:c||null,t,k}}
+const mEq=(a,b)=>{const x=Object.keys(a);return x.length===Object.keys(b).length&&x.every(i=>a[i]===b[i])};
+const eqS=(a,b)=>!!a&&!!b&&a.n===b.n&&(a.c||null)===(b.c||null)&&mEq(a.t,b.t)&&mEq(a.k,b.k);
+function applyS(l,m){const ids=new Set(Object.keys(m.t));S.tasks.forEach(x=>{if(x.list===l.id)ids.add(x.id)});
+ SK.forEach(o=>{S[o]=S[o]||{};Object.keys(S[o]).forEach(q=>{if(ids.has(q.split('|')[0]))delete S[o][q]})});
+ S.tasks=S.tasks.filter(x=>!ids.has(x.id)).concat(Object.keys(m.t).map(i=>JSON.parse(m.t[i])));
+ Object.keys(m.k).forEach(q=>{const i=q.indexOf('|');S[q.slice(0,i)][q.slice(i+1)]=JSON.parse(m.k[q])});
+ l.name=m.n;if(m.c)l.c=m.c;else delete l.c}
+function setBase(id,m,u){S.shb=S.shb||{};S.shb[id]={n:m.n,c:m.c||null,t:m.t,k:m.k,u:u||0}}
+function docFrom(id,m,upd){const d={id,name:m.n,c:m.c||null,tasks:Object.keys(m.t).map(i=>JSON.parse(m.t[i])),done:{},jus:{},jt:{},upd,by:cid};Object.keys(m.k).forEach(q=>{const i=q.indexOf('|');d[q.slice(0,i)][q.slice(i+1)]=JSON.parse(m.k[q])});return d}
+async function syncList(id){if(shLock[id]){shLock[id]=2;return}shLock[id]=1;let nm='';
+ try{let l=S.lists.find(x=>x.id===id);if(!l||!l.sh)return;nm=l.name;const ref=DB.doc('shared/'+id);
+  let rd=null;if(APP.fid('shared/'+id)){const s=await ref.get();rd=s&&s.exists?s.data():null}
+  l=S.lists.find(x=>x.id===id);if(!l||!l.sh)return;
+  const b=shB(id),loc=snapL(l),R=rd&&rd.id?snapD(rd):null,m=R?mergeS(b,loc,R):loc;
+  if(!eqS(m,loc)){applying=true;applyS(l,m);applying=false;render()}
+  if(R&&eqS(m,R)){setBase(id,R,R.u);keepS();shmsg='';return}
+  const upd=Math.max(Date.now(),(R?R.u:0)+1,((b&&b.u)||0)+1);
+  await ref.set(docFrom(id,m,upd));setBase(id,m,upd);keepS();shmsg=''}
+ catch(e){applying=false;shmsg='Não foi possível sincronizar a lista "'+nm+'" (sem conexão ou sem permissão). As alterações ficam guardadas e serão enviadas depois.'}
+ finally{const again=shLock[id]===2;delete shLock[id];if(again)syncList(id)}}
+async function pushAll(){if(!DB)return;S.lists.slice().forEach(l=>{if(l.g&&S.gsh&&S.gsh[l.g]&&!l.sh)shareList(l.id)});for(const l of S.lists.filter(x=>x.sh)){const b=shB(l.id);if(!b||!eqS(snapL(l),b))await syncList(l.id)}for(const g of Object.keys(S.gsh||{})){try{await pushGroup(g)}catch(e){}}render()}
+function applyDoc(d){if(!d||!d.id)return;const R=snapD(d);let l=S.lists.find(x=>x.id===d.id);const b=l?shB(d.id):null;
+ if(b&&R.u<=(b.u||0))return;/* versão igual ou mais antiga que a já conhecida (ex.: leitura atrasada) */
+ if(!l){l={id:d.id,name:d.name};S.lists.push(l)}l.sh=true;
+ const m=mergeS(b,snapL(l),R);applying=true;applyS(l,m);setBase(d.id,R,R.u);keepS();applying=false;render();
+ if(!eqS(m,R))schedPush()}
+function refreshShared(){if(!DB)return;S.lists.filter(l=>l.sh).forEach(l=>{subscribe(l);DB.doc('shared/'+l.id).get().then(s=>{if(s&&s.exists)applyDoc(s.data())}).catch(()=>{})});schedPush()}
 function subscribe(l){if(!DB||subs[l.id])return;try{subs[l.id]=DB.doc('shared/'+l.id).onSnapshot(s=>{if(s&&s.exists)applyDoc(s.data())},()=>{})}catch(e){}}
 function shareList(id){const l=S.lists.find(x=>x.id===id);if(!l||!DB)return;
  if(l.id==='l1'){const nid='l'+Date.now()+Math.random().toString(36).slice(2,5);S.tasks.forEach(t=>{if(t.list===l.id)t.list=nid});if(S.hidden[l.id]){S.hidden[nid]=S.hidden[l.id];delete S.hidden[l.id]}if(pk===l.id)pk=nid;l.id=nid}
@@ -320,7 +347,7 @@ async function pullCloud(m){const parts=[];for(let i=0;i<m.n;i++){const s=await 
  let o;try{o=JSON.parse(parts.join(''))}catch(e){return}
  cApplying=true;S=Object.assign({lists:[{id:'l1',name:'Geral'}],tasks:[],done:{},hidden:{},fav:[],jus:{},jt:{},mx:{},trash:[]},o);
  try{localStorage.setItem(K,JSON.stringify(S));localStorage.setItem(K+':ut',String(m.upd))}catch(e){}cUpd=m.upd;cApplying=false;
- S.lists.filter(l=>l.sh).forEach(subscribe);cmsg='☁ Atualizado a partir do seu Google Drive';render()}
+ refreshShared();cmsg='☁ Atualizado a partir do seu Google Drive';render()}
 function onMeta(m){if(!m||m.upd===cUpd)return;let lu=0;try{lu=+localStorage.getItem(K+':ut')||0}catch(e){}if(m.upd>lu)pullCloud(m);else if(lu>m.upd)schedCloud()}
 async function cloudInit(){try{const U=await APP.use('user');UID=U?await U.id():null}catch(e){UID=null}
  if(!DB||!UID){cmsg='';render();return}
@@ -383,7 +410,7 @@ document.addEventListener('click',e=>{const t=e.target.closest('button,.d,.nm,.t
  else if(q.h){S.hidden[q.h]=!S.hidden[q.h];save()}
  else if(q.dl){dl2=q.dl}
  else if(q.dn2){dl2=null}
- else if(q.dy){const L=S.lists.find(l=>l.id===q.dy);if(L){toTrash({k:'l',list:L,tasks:S.tasks.filter(x=>x.list===q.dy)});S.lists=S.lists.filter(l=>l.id!==q.dy);S.tasks=S.tasks.filter(x=>x.list!==q.dy)}dl2=null;pk=null;save()}
+ else if(q.dy){const L=S.lists.find(l=>l.id===q.dy);if(L){toTrash({k:'l',list:L,tasks:S.tasks.filter(x=>x.list===q.dy)});S.lists=S.lists.filter(l=>l.id!==q.dy);if(subs[q.dy]){subs[q.dy]();delete subs[q.dy]}if(S.shb)delete S.shb[q.dy];S.tasks=S.tasks.filter(x=>x.list!==q.dy)}dl2=null;pk=null;save()}
  else if(q.pen){const pr=PF.find(x=>x.id===q.pen);if(!pr)return;
   if(pr.h){pwFor=pr.id;pwMode='edit';pwErr='';edId=null;showPicker();setTimeout(()=>{const i=$('pwi');if(i)i.focus()},0)}else openEd(pr);return}
  else if(q.pp){const pr=PF.find(x=>x.id===q.pp);if(!pr)return;if(edMode)return;
@@ -417,7 +444,7 @@ document.addEventListener('click',e=>{const t=e.target.closest('button,.d,.nm,.t
  else if(q.sgo){shareGroup(q.sgo)}
  else if(q.sgu){const x=S.gsh&&S.gsh[q.sgu];if(x){if(subs['g'+x.c]){subs['g'+x.c]();delete subs['g'+x.c]}delete S.gsh[q.sgu];save()}}
  else if(q.sh){shareList(q.sh)}
- else if(q.su){const l=S.lists.find(x=>x.id===q.su);if(l){delete l.sh;if(subs[l.id]){subs[l.id]();delete subs[l.id]}save()}}
+ else if(q.su){const l=S.lists.find(x=>x.id===q.su);if(l){delete l.sh;if(subs[l.id]){subs[l.id]();delete subs[l.id]}if(S.shb)delete S.shb[l.id];save()}}
  else if(q.mo){mo=!mo;mmsg=''}
  else if(q.ms2){sendMail();return}
  else if(q.go){sel=q.go;const g=par(q.go);view=new Date(g.getFullYear(),g.getMonth(),1);setTimeout(()=>$('dt').scrollIntoView({behavior:'smooth',block:'center'}),50)}
@@ -476,7 +503,7 @@ document.addEventListener('click',e=>{const a=e.target.closest('.rmadd'),d=e.tar
  else if(d){const w=d.closest('.rmrow'),box=w.parentNode;if(box.querySelectorAll('.rmrow').length>1)w.remove();else{w.querySelector('.rmsel').value='';w.querySelector('.rmc').style.display='none'}}});
 document.addEventListener('change',e=>{const t=e.target;if(t.classList&&t.classList.contains('rmsel')){const c=t.closest('.rmrow').querySelector('.rmc');if(c){c.style.display=t.value==='custom'?'flex':'none';if(t.value==='custom'){const i=c.querySelector('.rmn');if(i)i.focus()}}}});
 document.addEventListener('change',e=>{const t=e.target,d=t.dataset||{};if(d.ml){if(t.checked)delete S.mx[d.ml];else S.mx[d.ml]=true;save();render()}else if(d.mg){S.lists.filter(l=>(l.g||'')===d.mg).forEach(l=>{if(t.checked)delete S.mx[l.id];else S.mx[l.id]=true});save();render()}});
-try{if(window.APP&&APP.use)APP.use('db').then(d=>{DB=d;if(d){S.lists.filter(l=>l.sh).forEach(subscribe);Object.keys(S.gsh||{}).forEach(g=>{subscribeG(S.gsh[g].c,g)})}render();if(d)cloudInit()}).catch(()=>{})}catch(e){}
+try{if(window.APP&&APP.use)APP.use('db').then(d=>{DB=d;if(d){S.lists.filter(l=>l.sh).forEach(subscribe);Object.keys(S.gsh||{}).forEach(g=>{subscribeG(S.gsh[g].c,g)});schedPush()}render();if(d)cloudInit()}).catch(()=>{})}catch(e){}
 document.addEventListener('input',e=>{if(e.target.id==='mem'){S.email=e.target.value.trim();save()}});
 $('ti').onkeydown=e=>{if(e.key==='Enter')$('at').click()};
 $('ms').innerHTML=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'].map((m,i)=>`<option value="${i}">${m}</option>`).join('');
